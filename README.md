@@ -119,20 +119,11 @@ The original findings below contain one wrong premise, corrected after the v3 li
 
 ## Fix
 
-### v1 (applied 2026-12-25, REVERTED same day)
-`follow-distance-fix-v1-REVERTED.patch` widened the condition so the button sniff ran on this
-platform. **It caused continuous `canError` and the car could not engage.** Mechanism: with
-SmartDSU active, `ACC_CONTROL` was never registered on the bus-0 parser; the patch's
-`vl["ACC_CONTROL"]` access lazily registered it as a *required* message. The DSU only transmits
-`ACC_CONTROL` while ACC is active, so with ACC off the parser timed out every second →
-`canError` → cannot engage → DSU stays silent (self-sustaining). Proof: new drive segments
-`000000f3`/`000000f4` show `canError` ~1/s, zero engagement, and `0x343` bus-0 frames dropping
-to 0 (in the evidence file's `rx_by_src`, source 128 is openpilot's own sendcan loopback echo,
-not car frames — car-originated sources are 0/2). Reverted by restoring `/data/carstate.py.bak-folldist` + reboot.
-
-v1's offline test missed this because it pre-registered `ACC_CONTROL` and fed it synthetic
-frames — the exact no-silence-case blind spot that sunnypilot#2170 documents for edge-triggered
-state machines.
+### History (one line)
+Two earlier approaches that sniffed `ACC_CONTROL` were tried and abandoned on 2026-12-25/26 —
+the first briefly caused a `canError` loop and the second never fired while engaged — both were
+reverted and have been removed from this repo at the owner's request. The discovery process that
+led from them to v4 is in the Corrections below.
 
 ### v4 (current, live on device since 2026-12-26 — see Correction 2)
 `follow-distance-fix-v4.patch`:
@@ -167,10 +158,8 @@ standard nor the Prime-style car-as-source-of-truth design applies.
 
 ```
 FOLLOW-DISTANCE-FIX.md        write-up (root cause, patch history, verification, revert notes)
-follow-distance-fix-v1-REVERTED.patch  v1 patch — caused canError, reverted
 follow-distance-fix-v4.patch  current fix (nan SDSU registration + TSS2-block FD_BUTTON sniff with
                               freshness guard); machine-generated from device base, git-apply + byte-identical verified
-device-carstate-full.diff     device carstate.py working-tree diff at v1 (historical)
 scan_distance.py              corpus scanner (gap / button / pulses)
 scan_sendcan.py               openpilot TX distance-assert scanner
 sendcan_scan.json             per-segment sendcan results

@@ -40,27 +40,15 @@ same wrong premise, sniffing `ACC_CONTROL` — was briefly live, rolled back, an
 Backup of the unpatched file: `/data/carstate.py.bak-folldist` on device (also
 `/data/carstate.py.vanilla-now`).
 
-## Patch history
+## Patch history (summary)
 
-### v1 (2026-12-25, REVERTED same day)
-Widened the `RADAR_ACC | SECOC` exclusion for `TOYOTA_RAV4_TSS2_2023`. **Caused continuous
-`canError` — car could not engage.** With SmartDSU active, `ACC_CONTROL` was never registered on
-the bus-0 parser; the patch's `vl["ACC_CONTROL"]` access lazily registered it as required. The DSU
-only sends `ACC_CONTROL` while ACC is active → timeout every second with ACC off → `canError` →
-cannot engage → DSU stays silent. Proof: new drive segments `000000f3`/`000000f4` (canError ~1/s,
-zero engagement, bus-0 `0x343` frames dropping to 0; in the evidence `rx_by_src`, source 128 is
-openpilot's sendcan loopback echo, not car frames — car sources are 0/2). Reverted via `/data/carstate.py.bak-folldist`
-+ reboot. v1's offline test missed it: it pre-registered `ACC_CONTROL` and fed synthetic frames —
-the no-silence-case blind spot (same failure family as sunnypilot#2170's no-CAN-edge trap).
-
-(An intermediate v3 — nan `ACC_CONTROL` registration + hold-timer sniff of the same wrong
-premise — was briefly live on 2026-12-25/26, never fired while engaged, and was rolled back and
-removed from the repo at the owner's request.)
+Two earlier approaches that sniffed `ACC_CONTROL` were tried and abandoned on 2026-12-25/26 —
+the first briefly caused a `canError` loop (an unregistered message lazily became required; the
+same failure family as sunnypilot#2170's no-CAN-edge trap), the second never fired while engaged.
+Both were reverted and **removed from this repo at the owner's request**; the discovery process
+that led from them to v4 is in the Corrections in `README.md`.
 
 ## Verification done
-- v1 offline test (synthetic bus-0 frames, pre-registered `ACC_CONTROL`): 3 press cycles →
-  3× events. PASS — but **insufficient**: it masked the required-registration bug because it
-  pre-registered the message and never simulated a silent DSU.
 - **v4** replay of real `ee--8` + five engaged f5 segments (all buses, real CarParams, SmartDSU
   on): canValid True after ~1 s warm-up; **28/28 presses → press+release events 1:1**; LKAS
   events intact; zero invalid batches after warm-up. PASS.
