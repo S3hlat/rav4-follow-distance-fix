@@ -26,11 +26,12 @@ Widened the `RADAR_ACC | SECOC` exclusion for `TOYOTA_RAV4_TSS2_2023`. **Caused 
 the bus-0 parser; the patch's `vl["ACC_CONTROL"]` access lazily registered it as required. The DSU
 only sends `ACC_CONTROL` while ACC is active → timeout every second with ACC off → `canError` →
 cannot engage → DSU stays silent. Proof: new drive segments `000000f3`/`000000f4` (canError ~1/s,
-zero engagement, bus-0 `0x343` frames dropping to 0). Reverted via `/data/carstate.py.bak-folldist`
+zero engagement, bus-0 `0x343` frames dropping to 0; in the evidence `rx_by_src`, source 128 is
+openpilot's sendcan loopback echo, not car frames — car sources are 0/2). Reverted via `/data/carstate.py.bak-folldist`
 + reboot. v1's offline test missed it: it pre-registered `ACC_CONTROL` and fed synthetic frames —
 the no-silence-case blind spot (same failure family as sunnypilot#2170's no-CAN-edge trap).
 
-### v3 (current, staged on device, live on next boot)
+### v3 (current, live on device since 2026-12-25 20:45 MST reboot)
 1. `ACC_CONTROL` registered **non-required** (`nan`) in `get_can_parsers` for this platform —
    a quiet DSU never invalidates CAN (pattern copied from sunnypilot's radar-bus `PCS_STATE`).
 2. Button sniff in an `elif` (platform-scoped), with a 500 ms hold timer so sparse 33 Hz frames
@@ -54,8 +55,13 @@ while DSU silent. Limitation: presses while ACC is off are invisible (DSU silent
   (chime + bars), with no `canError`. Owner to confirm on next drive.
 
 ## Interactions
-- `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts this fix**. To restore
-  after a PR563 revert: `git apply follow-distance-fix-v3.patch` + reboot.
+- `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts this fix** (same file).
+  Restore order after a PR563 revert: re-run `install_pr563.sh` (or restore `/data/carstate.py.bak-folldist`,
+  which already contains PR563's carstate changes), then `git apply follow-distance-fix-v3.patch` + reboot.
+- `follow-distance-fix-v3.patch` is regenerated from the device tree (`diff -u` against the
+  `carstate.py.bak-folldist` base) with machine-generated hunk headers; verified `git apply --check`
+  clean and the patched result is byte-identical to the live device file. The earlier hand-written
+  v3 patch (malformed hunks, rejected by `git apply`) was discarded before publication.
 - Distinct from the sunnypilot RAV4-Prime workstream (forum 8603 / PRs #2133 + opendbc#582):
   those are SecOC-gated and take the *car* as source of truth because the Prime **ignores**
   openpilot's requests. The 2023+ RAV4 accepts them, so restoring the standard two-way flow is

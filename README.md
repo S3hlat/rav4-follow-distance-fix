@@ -52,13 +52,14 @@ SmartDSU active, `ACC_CONTROL` was never registered on the bus-0 parser; the pat
 `ACC_CONTROL` while ACC is active, so with ACC off the parser timed out every second →
 `canError` → cannot engage → DSU stays silent (self-sustaining). Proof: new drive segments
 `000000f3`/`000000f4` show `canError` ~1/s, zero engagement, and `0x343` bus-0 frames dropping
-to 0. Reverted by restoring `/data/carstate.py.bak-folldist` + reboot.
+to 0 (in the evidence file's `rx_by_src`, source 128 is openpilot's own sendcan loopback echo,
+not car frames — car-originated sources are 0/2). Reverted by restoring `/data/carstate.py.bak-folldist` + reboot.
 
 v1's offline test missed this because it pre-registered `ACC_CONTROL` and fed it synthetic
 frames — the exact no-silence-case blind spot that sunnypilot#2170 documents for edge-triggered
 state machines.
 
-### v3 (current, staged on device)
+### v3 (current, live on device since 2026-12-25 20:45 MST reboot)
 `follow-distance-fix-v3.patch`:
 1. Registers `ACC_CONTROL` on the bus-0 parser as **non-required** (`float('nan')`) in
    `get_can_parsers` — a quiet DSU can never make CAN invalid (same pattern sunnypilot uses for
@@ -93,7 +94,8 @@ The blanket `RADAR_ACC` exclusion is too wide — on this platform the button is
 ```
 FOLLOW-DISTANCE-FIX.md        write-up (root cause, patch history, verification, revert notes)
 follow-distance-fix-v1-REVERTED.patch  v1 patch — caused canError, reverted
-follow-distance-fix-v3.patch  current fix (nan registration + hold-timer button sniff)
+follow-distance-fix-v3.patch  current fix (nan registration + hold-timer button sniff);
+                              regenerated from the device base, git-apply + byte-identical verified
 device-carstate-full.diff     device carstate.py working-tree diff at v1 (historical)
 device-carstate-full-v3.diff  device carstate.py working-tree diff at v3 (incl. PR563)
 scan_distance.py              corpus scanner (gap / button / pulses)

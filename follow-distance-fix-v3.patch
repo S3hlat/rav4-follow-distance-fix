@@ -1,14 +1,14 @@
-diff --git a/opendbc/car/toyota/carstate.py b/opendbc/car/toyota/carstate.py
 --- a/opendbc/car/toyota/carstate.py
 +++ b/opendbc/car/toyota/carstate.py
-@@ -47,6 +47,7 @@
+@@ -48,6 +48,7 @@
+ 
      self.lkas_button = 0
      self.distance_button = 0
 +    self.fd_hold = 0
  
-@@ -202,6 +203,18 @@
-       if not (self.CP.flags & (ToyotaFlags.RADAR_ACC | ToyotaFlags.SECOC)):
-         # distance button is wired to the ACC module (camera or radar)
+     self.pcm_follow_distance = 0
+ 
+@@ -214,6 +215,18 @@
          self.distance_button = cp_acc.vl["ACC_CONTROL"]["DISTANCE"]
  
          buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
@@ -24,10 +24,10 @@ diff --git a/opendbc/car/toyota/carstate.py b/opendbc/car/toyota/carstate.py
 +          if self.fd_hold == 0:
 +            self.distance_button = 0
 +        buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
+     elif self.CP_SP.flags & ToyotaFlagsSP.SMART_DSU and not self.CP_SP.flags & ToyotaFlagsSP.RADAR_CAN_FILTER:
+       self.distance_button = cp.vl["SDSU"]["FD_BUTTON"]
  
-@@ -225,6 +238,10 @@
-     cam_messages = [
-       ("RSA1", 0),
+@@ -237,6 +250,11 @@
        ("RSA2", 0),
      ]
  
@@ -38,3 +38,4 @@ diff --git a/opendbc/car/toyota/carstate.py b/opendbc/car/toyota/carstate.py
 +
      parsers = {
        Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),
+       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [] + cam_messages, 2),
