@@ -49,8 +49,10 @@ The original findings below contain one wrong premise, corrected after the v3 li
    openpilot's own TX loopback, src 128), bus 1 has 36 addresses but never `0x343`. The press is
    an analog input to the front camera; with openpilot in control the camera is dormant and the
    press dies there. Owner confirmed the cluster bars do not change on press while engaged.
+   Evidence: `evidence/f5-live-test-summary.txt` + `evidence/ee-8-mode-classification.txt`.
 3. **New signal (factory-ACC only):** `0x399` byte1 bits 5-6 = driver-selected bars
-   (= 4 − `PCM_FOLLOW_DISTANCE`); it stepped 20–31 ms after every one of the 5 ee--8 presses,
+   (= 4 − `PCM_FOLLOW_DISTANCE`); it stepped 0–31 ms after each of the 5 ee--8 presses
+   (press 3 stepped in the same frame window, ~0.2 ms),
    before the gap moved. `evidence/ee-8-mode-classification.txt`.
 4. Consequence: **no CAN-visible trace of the button press exists while openpilot is engaged** on
    this car, so the wheel button cannot drive personality sync here — this differs from the RAV4
@@ -58,7 +60,8 @@ The original findings below contain one wrong premise, corrected after the v3 li
    is openpilot's own `ACC_CONTROL.DISTANCE` presses (the car accepts them — startup sync proved
    it twice), which is what the touchscreen/SDUI personality picker already does.
 5. v3 is mechanically safe (0 `canError`, engagement clean across the live test) but can never
-   fire while engaged. Device rollback to vanilla `carstate.py` is recommended; see
+   fire while engaged. Device rolled back to vanilla `carstate.py` 2026-12-26 (owner-approved,
+   md5-verified against the on-device backup); see
    `FOLLOW-DISTANCE-FIX.md`.
 
 ## Findings (2026-12-25 original — see Correction for the corrected picture)

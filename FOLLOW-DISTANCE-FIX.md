@@ -10,7 +10,8 @@ no car-side `0x343` on bus 0/2; bus 1 never carries `0x343`). Owner confirmed no
 change on press while engaged. Consequence: **v3 is mechanically safe but can never fire while
 engaged — the wheel button is a dead end on this car under openpilot control.** Details:
 `README.md` Correction section + `evidence/f5-live-test-summary.txt` +
-`evidence/ee-8-mode-classification.txt`. Device rollback to vanilla recommended._
+`evidence/ee-8-mode-classification.txt`. Device rolled back to vanilla 2026-12-26 (owner-approved,
+md5-verified, reboot clean, PR563 intact)._
 
 ## Root cause (proven from owner's own corpus, 658 segments)
 - Wheel-button presses ARE visible to the comma: the DSU forwards them as `ACC_CONTROL.DISTANCE`
@@ -63,8 +64,8 @@ while DSU silent. Limitation: presses while ACC is off are invisible (DSU silent
 ## NOT yet done
 - ~~Live drive verification of v3~~ — done 2026-12-25: mechanically clean (0 `canError`,
   engagement normal) but button dead, per the Correction above. v3 stays harmless but useless;
-  device rollback to vanilla `carstate.py` (backup at `/data/carstate.py.bak-folldist`) pending
-  owner decision.
+  device rolled back to vanilla `carstate.py` 2026-12-26 (owner-approved; backup at
+  `/data/carstate.py.bak-folldist` retained on device).
 
 ## Interactions
 - `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts this fix** (same file).
