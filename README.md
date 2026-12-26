@@ -8,11 +8,11 @@ Backup of the investigation into the steering-wheel **follow-distance button** o
 comma 4, sunnypilot v2026.003.000 (staging), ARS510 radar through a CAN-filter relay,
 PR563 patch live.
 
-## Symptom
+## Symptom (as originally reported, 2026-12-25)
 
-Pressing the wheel distance button changed the instrument-cluster gap bars, but sunnypilot's
-longitudinal personality never followed. No `gapAdjustCruise` button events, no personality-change
-chime.
+Pressing the wheel distance button while sunnypilot was engaged did nothing: no cluster-bar
+change, no personality follow, no chime. (The original write-up described bars changing without
+personality follow — see Correction below; that observation belongs to factory-ACC driving.)
 
 ## Method
 
@@ -28,11 +28,46 @@ archived on the lab NAS). Scripts in this repo:
 Signal decode notes: dbc `@0` = big-endian; `PCM_FOLLOW_DISTANCE` = `12|2@0+` → `(b1>>3)&3`;
 `ACC_CONTROL.DISTANCE` = `20|1@0+` → `(b2>>4)&1`; CAN bus field in rlog is `src`, not `bus`.
 
-## Findings (all from the vehicle's own data)
+## Correction (2026-12-26)
+
+The original findings below contain one wrong premise, corrected after the v3 live-drive test
+(route `000000f5--08484dde2e`, v3 live on device) and owner confirmation:
+
+> Original claim: "The wheel button IS visible to the comma — the DSU forwards presses as
+> `ACC_CONTROL.DISTANCE` pulses on bus 0 … 5 presses while engaged." (Findings #1)
+
+**Corrected findings:**
+1. Segment `000000ee--fea9e1b1cd--8` is a **factory-ACC drive**, not an openpilot-engaged one.
+   Discriminator: openpilot sent **zero** `ACC_CONTROL` frames in it (sendcan empty; a
+   longitudinal-controlling openpilot must send them). `cruiseState.enabled` alone is ambiguous
+   between factory ACC and openpilot control. Under factory ACC the camera is active and forwards
+   button presses as `ACC_CONTROL.DISTANCE` pulses on bus 0 — that is real, but it only happens
+   when openpilot is *not* in longitudinal control.
+2. **While openpilot is engaged, the car itself ignores the distance button.** Proven in the f5
+   route across every engaged span: the driver-selected-bars field (`0x399` byte1 bits 5-6) never
+   moved, the gap (`0x1d3`) never moved, no car-side `ACC_CONTROL` on bus 0/2 (bus 0 carries only
+   openpilot's own TX loopback, src 128), bus 1 has 36 addresses but never `0x343`. The press is
+   an analog input to the front camera; with openpilot in control the camera is dormant and the
+   press dies there. Owner confirmed the cluster bars do not change on press while engaged.
+3. **New signal (factory-ACC only):** `0x399` byte1 bits 5-6 = driver-selected bars
+   (= 4 − `PCM_FOLLOW_DISTANCE`); it stepped 20–31 ms after every one of the 5 ee--8 presses,
+   before the gap moved. `evidence/ee-8-mode-classification.txt`.
+4. Consequence: **no CAN-visible trace of the button press exists while openpilot is engaged** on
+   this car, so the wheel button cannot drive personality sync here — this differs from the RAV4
+   Prime, where the bars still move under sunnypilot control. The working path to change the gap
+   is openpilot's own `ACC_CONTROL.DISTANCE` presses (the car accepts them — startup sync proved
+   it twice), which is what the touchscreen/SDUI personality picker already does.
+5. v3 is mechanically safe (0 `canError`, engagement clean across the live test) but can never
+   fire while engaged. Device rollback to vanilla `carstate.py` is recommended; see
+   `FOLLOW-DISTANCE-FIX.md`.
+
+## Findings (2026-12-25 original — see Correction for the corrected picture)
 
 1. **The wheel button IS visible to the comma** — the DSU forwards presses as `ACC_CONTROL.DISTANCE`
    pulses on **bus 0** (powertrain). Segment `000000ee--fea9e1b1cd--8`: 5 presses while engaged,
    cluster gap moved within 29–61 ms of each pulse. See `evidence/ee-8-wheel-button-presses.txt`.
+   **[CORRECTED 2026-12-26: "while engaged" = factory ACC, not openpilot control — pulses exist
+   only when openpilot is not in longitudinal control.]**
 2. **Bus 1 carries no `ACC_CONTROL` on this car at all** (0 frames across 658 segments), so the
    standard camera-bus sniff has nothing to read here.
 3. **The car accepts distance requests** — unlike the SecOC RAV4 Prime. In 10 segments openpilot's
@@ -59,7 +94,7 @@ v1's offline test missed this because it pre-registered `ACC_CONTROL` and fed it
 frames — the exact no-silence-case blind spot that sunnypilot#2170 documents for edge-triggered
 state machines.
 
-### v3 (current, live on device since 2026-12-25 20:45 MST reboot)
+### v3 (was live on device 2026-12-25 20:45 MST; ineffective — see Correction)
 `follow-distance-fix-v3.patch`:
 1. Registers `ACC_CONTROL` on the bus-0 parser as **non-required** (`float('nan')`) in
    `get_can_parsers` — a quiet DSU can never make CAN invalid (same pattern sunnypilot uses for
@@ -75,8 +110,10 @@ Verification (v3): replay of the vehicle's **real** CAN frames from segment
 - Exactly **5 press + 5 release** `gapAdjustCruise` events, 1:1 with the five physical presses.
 - No spurious events while `ACC_CONTROL` is absent.
 
-Live-drive confirmation pending. `device-carstate-full-v3.diff` shows the full device working tree
-(this fix + the separate PR563 radar patch). The PR563 revert script reverts this fix too (same file).
+Live-drive result (2026-12-25): mechanically clean (0 `canError`, engagement normal) but the
+button remained dead — the pulses v3 sniffs only exist under factory ACC. `device-carstate-full-v3.diff`
+shows the full device working tree (this fix + the separate PR563 radar patch). The PR563 revert
+script reverts this fix too (same file).
 
 Known limitation: presses made while ACC is off are not detected (the DSU is silent then, so no
 pulses reach the bus).
@@ -85,9 +122,12 @@ pulses reach the bus).
 
 The Prime (SecOC) fix ([forum thread 8603](https://community.sunnypilot.ai/t/toyota-rav4-prime-secoc-follow-distance-longitudinal-personality-synchronization/8603),
 draft sunnypilot#2133 + opendbc#582) makes the *car* the source of truth because the Prime
-**ignores** openpilot's distance requests. This car is the opposite case: requests are accepted,
-so restoring the standard two-way flow is correct, and the SecOC-gated PRs would not cover it.
-The blanket `RADAR_ACC` exclusion is too wide — on this platform the button is sniffable on bus 0.
+**ignores** openpilot's distance requests — but on the Prime the button still works at the car
+level (bars move, personality doesn't follow). This car is doubly different: openpilot's requests
+are accepted, **and** the button is inert under openpilot control — so neither the standard nor
+the Prime-style design applies. The blanket `RADAR_ACC` exclusion is too wide for cars where the
+camera forwards presses, but on this car that forwarding only happens outside openpilot control,
+so the exclusion is effectively correct in practice here.
 
 ## Contents
 
@@ -102,11 +142,11 @@ scan_distance.py              corpus scanner (gap / button / pulses)
 scan_sendcan.py               openpilot TX distance-assert scanner
 sendcan_scan.json             per-segment sendcan results
 dist_scan/                    per-segment scan results (658 JSON files)
-evidence/                     key timelines + aggregate stats
+evidence/                     key timelines + aggregate stats, mode classification, live-test summary
 ```
 
 Raw rlogs (6.3 GB, 658 segments) are archived on the lab NAS, not in this repo.
 
 ---
 
-*Compiled by `Qwen3.8-Flash-Next`, reviewed against the source measurements by `GLM-5.3-Flash-FP4`, on behalf of @S3hlat (Sehlat).*
+*Original analysis compiled by `Qwen3.8-Flash-Next`, reviewed against the source measurements by `GLM-5.3-Flash-FP4` (2026-12-25). Correction of 2026-12-26 compiled by `GLM-5.3-Flash-FP4`, reviewed by `Qwen4-35B`, on behalf of @S3hlat (Sehlat).*

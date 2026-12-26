@@ -1,0 +1,22 @@
+=== v3 live-drive test (route 000000f5--08484dde2e, 2026-12-25 21:0x MST, 11 segments) ===
+v3 was live on device (reboot 20:45 MST). Result: button dead while openpilot engaged —
+and the car itself ignores the press.
+
+Per-segment scan (buttonEvents type=11 gapAdjustCruise / pulses / gap transitions / canError):
+- canError: 0 across all engaged segments (v3 is safe; one benign event at shutdown seg --10).
+- Engagement normal: cruiseState.enabled spans in segs 1-7.
+- ACC_CONTROL (0x343) on car-side buses while engaged: ZERO frames (bus0/bus2). Bus 0 carries
+  only openpilot's own TX loopback (src 128). Bus 1: 36 addresses, 164k frames/seg, never 0x343.
+- 0x343 bus0/car-side frames exist ONLY pre-engagement (seg 0: 199 frames) — factory ACC era.
+- gap (0x1d3) transitions during engagement: none after the startup sync (seg 1: 1->2->3 via
+  openpilot's own sendcan presses — car accepted them again).
+- Driver-selected-bars field (0x399 byte1 bits 5-6): transitions ONLY at engage/disengage
+  boundaries (1<->0). Never moved during engaged spans -> the button press never reached the PCM.
+- buttonEvents: 14 total across engaged segs, ALL type=4 (lkas), ZERO gapAdjustCruise.
+
+Owner confirmation 2026-12-26: cluster bars did NOT change on press while engaged.
+
+Conclusion: while openpilot longitudinal is engaged on this car, the wheel distance button is
+inert at the vehicle level. The press is an analog input to the front camera; with openpilot in
+control the camera is dormant and no ACC_CONTROL.DISTANCE pulse is emitted on any bus the comma
+sees. No CAN-visible trace of the press exists during engagement.

@@ -1,6 +1,16 @@
 # Follow-distance button fix — 2025 RAV4 (TOYOTA_RAV4_TSS2_2023)
 
 _Date: 2026-12-25. Device: comma 4, sunnypilot v2026.003.000 staging, PR563 patch live._
+_**CORRECTION 2026-12-26:** the live-drive test (route `000000f5--08484dde2e`, v3 live) plus
+byte-level re-analysis showed the root premise below was wrong: segment `ee--8` is a
+**factory-ACC** drive (openpilot sent zero `ACC_CONTROL` in it), so its `ACC_CONTROL.DISTANCE`
+pulses only exist when openpilot is NOT in longitudinal control. While openpilot is engaged, the
+car itself ignores the distance button (bars field `0x399` b1>>5 and gap `0x1d3` never move;
+no car-side `0x343` on bus 0/2; bus 1 never carries `0x343`). Owner confirmed no cluster-bar
+change on press while engaged. Consequence: **v3 is mechanically safe but can never fire while
+engaged — the wheel button is a dead end on this car under openpilot control.** Details:
+`README.md` Correction section + `evidence/f5-live-test-summary.txt` +
+`evidence/ee-8-mode-classification.txt`. Device rollback to vanilla recommended._
 
 ## Root cause (proven from owner's own corpus, 658 segments)
 - Wheel-button presses ARE visible to the comma: the DSU forwards them as `ACC_CONTROL.DISTANCE`
@@ -51,8 +61,10 @@ while DSU silent. Limitation: presses while ACC is off are invisible (DSU silent
 - Reboot clean, no crashlogs, PR563 radar patch intact (`ars510` refs present).
 
 ## NOT yet done
-- Live drive verification of v3: press button while engaged → sunnypilot personality should follow
-  (chime + bars), with no `canError`. Owner to confirm on next drive.
+- ~~Live drive verification of v3~~ — done 2026-12-25: mechanically clean (0 `canError`,
+  engagement normal) but button dead, per the Correction above. v3 stays harmless but useless;
+  device rollback to vanilla `carstate.py` (backup at `/data/carstate.py.bak-folldist`) pending
+  owner decision.
 
 ## Interactions
 - `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts this fix** (same file).

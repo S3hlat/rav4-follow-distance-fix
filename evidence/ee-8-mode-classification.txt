@@ -1,0 +1,22 @@
+=== Mode classification of the ee--8 press segment (correction of 2026-12-26) ===
+The 2026-12-25 analysis treated segment 000000ee--fea9e1b1cd--8 as "5 presses while openpilot
+engaged". That was WRONG: it is a FACTORY-ACC drive.
+
+Evidence (byte-level scan of ee--8):
+- sendcan 0x343 frames: 0 (openpilot sent no ACC_CONTROL at all; a longitudinal-controlling
+  openpilot must).
+- can 0x343 by src: src 0 (bus 0) 2000 frames, src 130 (bus 2) 2000 frames — byte-identical
+  ("ffbd6340000000ad"), identical pulse times. No src 128 (openpilot TX loopback).
+- Classification rule: cruiseState.enabled is ambiguous between factory ACC and openpilot
+  control; openpilot ACC_CONTROL TX presence is the discriminator. ee--8 = factory ACC.
+
+New signal found in ee--8 (factory ACC): 0x399 byte1 bits 5-6 = driver-selected bars
+(= 4 - PCM_FOLLOW_DISTANCE). Stepped 20-31 ms after EVERY one of the 5 presses:
+  press1 495.284s -> field 1->3 ; gap 3->1 @495.325
+  press2 495.614s -> field 3->2 ; gap 1->2 @495.675
+  press3 497.775s -> field 2->1 ; gap 2->3 @497.805
+  press4 498.406s -> field 1->3 ; gap 3->1 @498.435
+  press5 501.855s -> field 3->2 ; gap 1->2 @501.896
+So under factory ACC the bars field tracks each press BEFORE the gap moves. But this message is
+only useful when the camera is active — never while openpilot is engaged (see
+f5-live-test-summary.txt).
