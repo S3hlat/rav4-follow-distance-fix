@@ -3,7 +3,7 @@
 Message: 0x2FF, 4 bytes, on bus 0 (src 0) and bus 2 (src 130), ~50 Hz per bus, continuous
 (in every segment, engaged or not). Same message/shape as StarPilot's "four-byte 2FF advert":
 StarPilotHQ/StarPilot radar_filter.py PROFILES includes TOYOTA_RAV4_TSS2_2023 (angle steering,
-words 0x1049/0x1249); their advert button decode = data[0] >> 7.
+filter words 0x1449/0x1649); their advert button decode = data[0] >> 7.
 
 Advert bit 7 (byte 0, MSB) = follow-distance button:
 - ee--8 (factory ACC): byte0 != 0 in 70/6122 frames; bit7 set in frames near ALL 5 known presses
