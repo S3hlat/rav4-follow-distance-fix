@@ -1,0 +1,20 @@
+=== v4 live-drive confirmation (route 000000f6--1591ced037, 2026-12-26 ~07:45-08:15 MST) ===
+
+Owner report: "button is functioning as desired. Cluster actually also updated as desired."
+
+Log verification (23 of 30 segments scanned, all with rlog.zst at scan time):
+- 18 physical presses (bit7 rising edges on 0x2FF) while engaged -> gapAdjustCruise button
+  events 1:1 per press (press+release pairs; a few releases straddle segment boundaries).
+  Per-segment: bit7 -> gapAdjustBtn: 6->6 (boundary-straddled), 1->2, 2->4, 2->4, 2->4, 3->6, 2->4.
+- Gap (0x1d3 PCM_FOLLOW_DISTANCE) CHANGED during engagement for the first time: e.g. seg 21:
+  3 presses -> 1>2>3>1; seg 14: 1>2>3. openpilot applies each personality change via its own
+  ACC_CONTROL.DISTANCE presses, so the PCM follows and the cluster bars update — the closed loop
+  the owner observed ("cluster actually also updated").
+- bars field (0x399 b1>>5) transitions track the gap changes.
+- canError: 0 across all scanned segments. Engagement normal throughout.
+- personalityChanged onroadEvent (name 122) count: 0 — sunnypilot applies the personality change
+  without that event name; the gap following is the behavioral proof of sync.
+
+Conclusion: v4 works end-to-end on the live vehicle: wheel button -> relay advert (0x2FF bit 7)
+-> gapAdjustCruise events -> longitudinal personality change -> openpilot gap presses -> cluster
+bars follow. Zero CAN errors.
