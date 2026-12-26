@@ -20,3 +20,5 @@ Conclusion: while openpilot longitudinal is engaged on this car, the wheel dista
 inert at the vehicle level. The press is an analog input to the front camera; with openpilot in
 control the camera is dormant and no ACC_CONTROL.DISTANCE pulse is emitted on any bus the comma
 sees. No CAN-visible trace of the press exists during engagement.
+
+=== SUPERSEDED NOTE (2026-12-26): the "button dead / no CAN trace" conclusion above is falsified by 0x2ff-advert-discovery.txt — the press IS on CAN via the relay advert (bit 7); only the car-level ignore (bars/gap unchanged) stands. v4 reads the advert. ===

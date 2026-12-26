@@ -7,11 +7,22 @@ byte-level re-analysis showed the root premise below was wrong: segment `ee--8` 
 pulses only exist when openpilot is NOT in longitudinal control. While openpilot is engaged, the
 car itself ignores the distance button (bars field `0x399` b1>>5 and gap `0x1d3` never move;
 no car-side `0x343` on bus 0/2; bus 1 never carries `0x343`). Owner confirmed no cluster-bar
-change on press while engaged. Consequence: **v3 is mechanically safe but can never fire while
-engaged — the wheel button is a dead end on this car under openpilot control.** Details:
-`README.md` Correction section + `evidence/f5-live-test-summary.txt` +
-`evidence/ee-8-mode-classification.txt`. Device rolled back to vanilla 2026-12-26 (owner-approved,
-md5-verified, reboot clean, PR563 intact)._
+change on press while engaged.
+
+_**CORRECTION 2 (2026-12-26, later the same day):** the "dead end" consequence of Correction 1
+is FALSIFIED — the press IS on CAN via the radar-filter relay's **4-byte `0x2FF` advert** (bit 7
+= follow-distance button), firing at every press **including while openpilot is engaged**.
+Sunnypilot's existing `SDSU.FD_BUTTON` read is unreachable for TSS2 cars (`elif` after
+`if TSS2:`). **v4 (current, live on device):** platform-scoped non-required `SDSU` registration +
+`FD_BUTTON` sniff inside the TSS2 block with 200 ms freshness guard. Offline replay of real
+ee--8 + f5 segments: **28/28 presses → gapAdjustCruise events 1:1**, CAN valid after ~1 s
+warm-up, zero invalid batches after. Details: `README.md` Correction 2 +
+`evidence/0x2ff-advert-discovery.txt` + `evidence/v4-replay-verification.txt`.
+Patch: `follow-distance-fix-v4.patch` (machine-generated, git-apply + byte-identical verified)._
+
+_(Correction 1's original text, kept for the record: v3 is mechanically safe but can never fire
+while engaged — superseded by Correction 2's v4. Device had been rolled back to vanilla
+2026-12-26 owner-approved before v4 was deployed.)__
 
 ## Root cause (proven from owner's own corpus, 658 segments)
 - Wheel-button presses ARE visible to the comma: the DSU forwards them as `ACC_CONTROL.DISTANCE`
@@ -62,24 +73,26 @@ while DSU silent. Limitation: presses while ACC is off are invisible (DSU silent
 - Reboot clean, no crashlogs, PR563 radar patch intact (`ars510` refs present).
 
 ## NOT yet done
-- ~~Live drive verification of v3~~ — done 2026-12-25: mechanically clean (0 `canError`,
-  engagement normal) but button dead, per the Correction above. v3 stays harmless but useless;
-  device rolled back to vanilla `carstate.py` 2026-12-26 (owner-approved; backup at
-  `/data/carstate.py.bak-folldist` retained on device).
+- ~~Live drive verification of v3~~ — done 2026-12-25: mechanically clean but button dead under
+  the v3 design; superseded by v4 (Correction 2).
+- Live-drive verification of **v4** (current, live on device since 2026-12-26 reboot): engage,
+  press the button → personality should follow with the chime. Owner to confirm.
 
 ## Interactions
-- `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts this fix** (same file).
-  Restore order after a PR563 revert: re-run `install_pr563.sh` (or restore `/data/carstate.py.bak-folldist`,
-  which already contains PR563's carstate changes), then `git apply follow-distance-fix-v3.patch` + reboot.
-- `follow-distance-fix-v3.patch` is regenerated from the device tree (`diff -u` against the
-  `carstate.py.bak-folldist` base) with machine-generated hunk headers; verified `git apply --check`
-  clean and the patched result is byte-identical to the live device file. The earlier hand-written
-  v3 patch (malformed hunks, rejected by `git apply`) was discarded before publication.
+- `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts the follow-distance fix**
+  (same file). Restore order after a PR563 revert: re-run `install_pr563.sh` (or restore
+  `/data/carstate.py.bak-folldist`, which already contains PR563's carstate changes), then
+  `git apply follow-distance-fix-v4.patch` + reboot. (v3 patch kept for the record only.)
+- `follow-distance-fix-v4.patch` is machine-generated from the device tree (`diff -u` against the
+  pristine `/data/carstate.py.pre-v4` base); verified `git apply --check` clean and the applied
+  result is byte-identical to the live device file (md5 9ce76c91479eeec47dbc4c67c8062b49).
 - Distinct from the sunnypilot RAV4-Prime workstream (forum 8603 / PRs #2133 + opendbc#582):
   those are SecOC-gated and take the *car* as source of truth because the Prime **ignores**
-  openpilot's requests. The 2023+ RAV4 accepts them, so restoring the standard two-way flow is
-  the correct fix here. Useful data point if Peter ever posts there (sunnypilot is off-limits
-  by owner rule — do not post).
+  openpilot's requests. This car accepts them, and its button reaches openpilot via the relay's
+  0x2FF advert — so the v4 advert sniff is the right design here. StarPilot cross-reference:
+  StarPilotHQ/StarPilot supports this exact car+filter profile and reads the same advert bit
+  (`radar_filter.py`, advert decode `data[0] >> 7`). Useful data point if Peter ever posts there
+  (sunnypilot is off-limits by owner rule — do not post).
 
 ## Analysis artifacts
 - `/srv/rav4-rlogs/scan_distance.py` — per-segment gap/button/pulse scanner (corpus extracted

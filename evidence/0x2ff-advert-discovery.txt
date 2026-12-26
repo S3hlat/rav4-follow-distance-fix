@@ -1,0 +1,25 @@
+=== 0x2FF relay-advert discovery (2026-12-26) — falsifies the "dead end" conclusion ===
+
+Message: 0x2FF, 4 bytes, on bus 0 (src 0) and bus 2 (src 130), ~50 Hz per bus, continuous
+(in every segment, engaged or not). Same message/shape as StarPilot's "four-byte 2FF advert":
+StarPilotHQ/StarPilot radar_filter.py PROFILES includes TOYOTA_RAV4_TSS2_2023 (angle steering,
+words 0x1049/0x1249); their advert button decode = data[0] >> 7.
+
+Advert bit 7 (byte 0, MSB) = follow-distance button:
+- ee--8 (factory ACC): byte0 != 0 in 70/6122 frames; bit7 set in frames near ALL 5 known presses
+  (18/32/10/12/14 frames within +/-0.3 s of each press).
+- f5 (openpilot engaged): bit7 bursts at 125.04, 239.22, 241.16, 363.48, 365.69, 428.89 s —
+  every burst inside an engaged span (each burst ~0.15-0.25 s = press hold duration).
+  The relay sees presses through its own path; camera dormancy is irrelevant to DETECTION.
+  (Car-level ignore still stands: bars 0x399 and gap 0x1d3 never moved — see
+  f5-live-test-summary.txt.)
+
+Byte layout observed: byte0 = button bit7 (0x80) + state nibble? (f5 engaged: values like
+00005459 — byte2 high nibble 5; ee--8 factory: high nibble 0), byte1 = 0, byte2 = counter,
+byte3 = byte2 + 5 (checksum-ish). Only bit7 is consumed.
+
+Root cause in sunnypilot v2026.003: the SDSU.FD_BUTTON read exists but sits in an `elif` AFTER
+`if self.CP.flags & ToyotaFlags.TSS2:` — unreachable for TSS2 cars. The DBC already defines
+SDSU (0x2FF, 8-byte legacy sDSU form) with `FD_BUTTON : 7|1@0+` ("follow distance button signal
+as forwarded by the sdsu"); the relay's 4-byte advert puts the button in the same bit, and the
+parser handles short dat safely.

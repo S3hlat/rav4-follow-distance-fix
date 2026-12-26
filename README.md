@@ -28,6 +28,40 @@ archived on the lab NAS). Scripts in this repo:
 Signal decode notes: dbc `@0` = big-endian; `PCM_FOLLOW_DISTANCE` = `12|2@0+` → `(b1>>3)&3`;
 `ACC_CONTROL.DISTANCE` = `20|1@0+` → `(b2>>4)&1`; CAN bus field in rlog is `src`, not `bus`.
 
+## Correction 2 (2026-12-26, later the same day — relay advert discovery)
+
+Correction 1's items 2 and 4 claimed the button was a dead end while openpilot is engaged:
+
+> "**no CAN-visible trace of the button press exists while openpilot is engaged** on this car, so
+> the wheel button cannot drive personality sync here" (Correction 1, item 4)
+> "the car itself ignores the distance button … the press dies there" (Correction 1, item 2)
+
+**That conclusion is falsified by the same f5 data.** The press IS on CAN — on a message the
+first scans never looked at:
+
+1. The radar-filter relay emits a **4-byte `0x2FF` advertisement** on bus 0 and bus 2
+   (~50 Hz per bus, continuous). This matches the "four-byte 2FF advert" convention documented in
+   [StarPilotHQ/StarPilot](https://github.com/StarPilotHQ/StarPilot)'s Toyota filter support
+   (`radar_filter.py` PROFILES includes `TOYOTA_RAV4_TSS2_2023` with angle steering; the advert
+   button is read as `data[0] >> 7`).
+2. **Advert bit 7 = follow-distance button.** In ee--8 it fired at all 5 known presses; in f5 it
+   fired in bursts at 125.0, 239.2, 241.2, 363.5, 365.7, 428.9 s — every one inside an engaged
+   span. The relay sees the presses through its own path; the camera being dormant is irrelevant.
+   The car-level ignore (Correction 1 item 2) stands — bars/gap never moved — but the *detection*
+   path exists.
+3. Sunnypilot v2026.003 already contains an `SDSU.FD_BUTTON` read — but in an `elif` after the
+   `if TSS2:` branch, **unreachable for TSS2 cars**. That placement, not missing hardware support,
+   is why the button never worked.
+4. **v4 fix (current, live on device):** register `SDSU` non-required (`nan`) for this platform
+   and sniff `FD_BUTTON` inside the TSS2 block with a 200 ms freshness guard. Offline replay of
+   the real ee--8 + f5 segments through the real `CarInterface`: **28/28 presses → press+release
+   `gapAdjustCruise` events, 1:1** (5 factory-ACC + 23 while openpilot engaged), LKAS events
+   intact, CAN valid after ~1 s warm-up with zero invalid batches after. Patch:
+   `follow-distance-fix-v4.patch` (machine-generated from the device base; `git apply` +
+   byte-identical verified). Evidence: `evidence/0x2ff-advert-discovery.txt`,
+   `evidence/v4-replay-verification.txt`.
+5. Owner live-drive confirmation of v4 pending.
+
 ## Correction (2026-12-26)
 
 The original findings below contain one wrong premise, corrected after the v3 live-drive test
@@ -50,15 +84,19 @@ The original findings below contain one wrong premise, corrected after the v3 li
    an analog input to the front camera; with openpilot in control the camera is dormant and the
    press dies there. Owner confirmed the cluster bars do not change on press while engaged.
    Evidence: `evidence/f5-live-test-summary.txt` + `evidence/ee-8-mode-classification.txt`.
+   **[Partially superseded by Correction 2: the car-level ignore stands, but the press IS
+   CAN-visible via the relay's 0x2FF advert — see Correction 2.]**
 3. **New signal (factory-ACC only):** `0x399` byte1 bits 5-6 = driver-selected bars
    (= 4 − `PCM_FOLLOW_DISTANCE`); it stepped 0–31 ms after each of the 5 ee--8 presses
    (press 3 stepped in the same frame window, ~0.2 ms),
    before the gap moved. `evidence/ee-8-mode-classification.txt`.
-4. Consequence: **no CAN-visible trace of the button press exists while openpilot is engaged** on
-   this car, so the wheel button cannot drive personality sync here — this differs from the RAV4
-   Prime, where the bars still move under sunnypilot control. The working path to change the gap
-   is openpilot's own `ACC_CONTROL.DISTANCE` presses (the car accepts them — startup sync proved
-   it twice), which is what the touchscreen/SDUI personality picker already does.
+4. Consequence: ~~**no CAN-visible trace of the button press exists while openpilot is engaged** on
+   this car, so the wheel button cannot drive personality sync here~~ **[FALSIFIED by Correction 2:
+   the relay's 0x2FF advert carries the press at all times — the button works through the advert
+   sniff (v4).]** This still differs from the RAV4 Prime, where the bars themselves move under
+   sunnypilot control. The working path to change the gap is openpilot's own `ACC_CONTROL.DISTANCE`
+   presses (the car accepts them — startup sync proved it twice), which is what the
+   touchscreen/SDUI personality picker already does.
 5. v3 is mechanically safe (0 `canError`, engagement clean across the live test) but can never
    fire while engaged. Device rolled back to vanilla `carstate.py` 2026-12-26 (owner-approved,
    md5-verified against the on-device backup); see
@@ -97,7 +135,24 @@ v1's offline test missed this because it pre-registered `ACC_CONTROL` and fed it
 frames — the exact no-silence-case blind spot that sunnypilot#2170 documents for edge-triggered
 state machines.
 
-### v3 (was live on device 2026-12-25 20:45 MST; ineffective — see Correction)
+### v4 (current, live on device since 2026-12-26 — see Correction 2)
+`follow-distance-fix-v4.patch`:
+1. Registers `SDSU` (0x2FF) on the bus-0 parser as **non-required** (`float('nan')`) for this
+   platform — a relay dropout can never invalidate CAN (same pattern as v3's `ACC_CONTROL`
+   registration; the message is 4-byte on this car and parses fine into the 8-byte DBC definition,
+   which already defines `FD_BUTTON` at bit 7).
+2. Sniffs `FD_BUTTON` inside the TSS2 block (the vanilla `elif` that reads `SDSU.FD_BUTTON` sits
+   after `if TSS2:` and is unreachable for TSS2 cars — that placement is the actual root cause),
+   platform-scoped, with a 200 ms freshness guard so a relay dropout mid-press cannot latch the
+   button.
+
+Verification (v4): offline replay of the real `ee--8` + five engaged f5 segments through the real
+`CarInterface` (real `CarParams` from the logs, SmartDSU on): **28/28 physical presses →
+press+release `gapAdjustCruise` events, 1:1**, including all 23 presses made while openpilot was
+engaged; LKAS button events intact; CAN valid after ~1 s warm-up, zero invalid batches after.
+Live-drive confirmation pending.
+
+### v3 (superseded by v4 — kept for the record)
 `follow-distance-fix-v3.patch`:
 1. Registers `ACC_CONTROL` on the bus-0 parser as **non-required** (`float('nan')`) in
    `get_can_parsers` — a quiet DSU can never make CAN invalid (same pattern sunnypilot uses for
@@ -126,30 +181,32 @@ pulses reach the bus).
 The Prime (SecOC) fix ([forum thread 8603](https://community.sunnypilot.ai/t/toyota-rav4-prime-secoc-follow-distance-longitudinal-personality-synchronization/8603),
 draft sunnypilot#2133 + opendbc#582) makes the *car* the source of truth because the Prime
 **ignores** openpilot's distance requests — but on the Prime the button still works at the car
-level (bars move, personality doesn't follow). This car is doubly different: openpilot's requests
-are accepted, **and** the button is inert under openpilot control — so neither the standard nor
-the Prime-style design applies. The blanket `RADAR_ACC` exclusion is too wide for cars where the
-camera forwards presses, but on this car that forwarding only happens outside openpilot control,
-so the exclusion is effectively correct in practice here.
+level (bars move, personality doesn't follow). This car is different again: openpilot's requests
+are accepted, and the button reaches openpilot through the **relay's 0x2FF advert** (Correction 2)
+rather than the camera — so the advert sniff (v4) is the right design here, and neither the
+standard nor the Prime-style car-as-source-of-truth design applies.
 
 ## Contents
 
 ```
 FOLLOW-DISTANCE-FIX.md        write-up (root cause, patch history, verification, revert notes)
 follow-distance-fix-v1-REVERTED.patch  v1 patch — caused canError, reverted
-follow-distance-fix-v3.patch  current fix (nan registration + hold-timer button sniff);
+follow-distance-fix-v3.patch  superseded by v4 (nan ACC_CONTROL registration + hold-timer sniff);
                               regenerated from the device base, git-apply + byte-identical verified
+follow-distance-fix-v4.patch  current fix (nan SDSU registration + TSS2-block FD_BUTTON sniff with
+                              freshness guard); machine-generated from device base, git-apply + byte-identical verified
 device-carstate-full.diff     device carstate.py working-tree diff at v1 (historical)
 device-carstate-full-v3.diff  device carstate.py working-tree diff at v3 (incl. PR563)
 scan_distance.py              corpus scanner (gap / button / pulses)
 scan_sendcan.py               openpilot TX distance-assert scanner
 sendcan_scan.json             per-segment sendcan results
 dist_scan/                    per-segment scan results (658 JSON files)
-evidence/                     key timelines + aggregate stats, mode classification, live-test summary
+evidence/                     key timelines + aggregate stats, mode classification, live-test
+                              summary, 0x2FF advert discovery, v4 replay verification
 ```
 
 Raw rlogs (6.3 GB, 658 segments) are archived on the lab NAS, not in this repo.
 
 ---
 
-*Original analysis compiled by `Qwen3.8-Flash-Next`, reviewed against the source measurements by `GLM-5.3-Flash-FP4` (2026-12-25). Correction of 2026-12-26 compiled by `GLM-5.3-Flash-FP4`, reviewed by `Qwen4-35B`, on behalf of @S3hlat (Sehlat).*
+*Original analysis compiled by `Qwen3.8-Flash-Next`, reviewed against the source measurements by `GLM-5.3-Flash-FP4` (2026-12-25). Correction 1 (mode classification) compiled by `GLM-5.3-Flash-FP4`, reviewed by `Qwen4-35B`. Correction 2 (0x2FF advert discovery + v4) compiled by `GLM-5.3-Flash-FP4`, reviewed by `Qwen4-35B`, on behalf of @S3hlat (Sehlat).*

@@ -1,0 +1,22 @@
+=== v4 offline replay verification (2026-12-26, on-device, real CarInterface) ===
+
+Method: LogReader over real rlog segments; real CarParams from each log's carParams event;
+CarParamsSP.flags = SMART_DSU (owner's live value 0x1); CarState.get_can_parsers + CarState.update
+per 100 Hz CAN batch; patched carstate.py (follow-distance-fix-v4.patch) live in the tree.
+
+Results (bit7 rising edges on 0x2FF src 0 vs gapAdjustCruise buttonEvents):
+  ee--8 (factory ACC):        bit7= 5  presses= 5  releases= 5  timing 1:1 OK  otherBtns={}
+  f5--2 (engaged):            bit7=12  presses=12  releases=12  timing 1:1 OK  otherBtns={lkas: 8}
+  f5--3 (engaged):            bit7= 2  presses= 2  releases= 2  timing 1:1 OK  otherBtns={}
+  f5--4 (engaged):            bit7= 2  presses= 2  releases= 2  timing 1:1 OK  otherBtns={lkas: 2}
+  f5--6 (engaged):            bit7= 3  presses= 3  releases= 3  timing 1:1 OK  otherBtns={}
+  f5--7 (engaged):            bit7= 4  presses= 4  releases= 4  timing 1:1 OK  otherBtns={lkas: 4}
+  TOTAL:                      bit7=28  presses=28 (every press -> press+release event pair)
+
+CAN health: bus-0 parser invalid ONLY during first 0.93-0.98 s of each segment (normal warm-up,
+same as the live system); zero invalid batches after warm-up in every segment. No canError path.
+No spurious gapAdjustCruise events in segments without presses.
+
+Patch verification: follow-distance-fix-v4.patch generated with diff -u from the pristine device
+base (/data/carstate.py.pre-v4); git apply --check clean; applied result byte-identical to the
+live device file (md5 9ce76c91479eeec47dbc4c67c8062b49). Deployed + rebooted 2026-12-26.

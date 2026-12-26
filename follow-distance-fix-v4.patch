@@ -1,0 +1,31 @@
+--- a/opendbc/car/toyota/carstate.py
++++ b/opendbc/car/toyota/carstate.py
+@@ -214,6 +214,16 @@
+         self.distance_button = cp_acc.vl["ACC_CONTROL"]["DISTANCE"]
+ 
+         buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
++      elif self.CP.carFingerprint == CAR.TOYOTA_RAV4_TSS2_2023 and self.CP_SP.flags & ToyotaFlagsSP.SMART_DSU and not self.CP_SP.flags & ToyotaFlagsSP.RADAR_CAN_FILTER:
++        # radar-ACC cars: the camera is dormant under openpilot control, so ACC_CONTROL is
++        # silent; the radar-filter relay advertises the follow-distance button on SDSU (0x2FF,
++        # 4-byte advert, bit 7) regardless of camera state. Freshness-guarded so a relay
++        # dropout mid-press cannot latch the button state.
++        fd_ts = cp.ts_nanos["SDSU"]["FD_BUTTON"]
++        self.distance_button = int(cp.vl["SDSU"]["FD_BUTTON"]) if (
++          fd_ts > 0 and 0 <= cp._last_update_nanos - fd_ts <= 200_000_000) else 0
++
++        buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
+     elif self.CP_SP.flags & ToyotaFlagsSP.SMART_DSU and not self.CP_SP.flags & ToyotaFlagsSP.RADAR_CAN_FILTER:
+       self.distance_button = cp.vl["SDSU"]["FD_BUTTON"]
+ 
+@@ -232,6 +242,11 @@
+     ]
+     CarStateExt.get_parser(CP, CP_SP, pt_messages)
+ 
++    if CP.carFingerprint == CAR.TOYOTA_RAV4_TSS2_2023:
++      # radar-filter relay advert (SDSU 0x2FF, 4-byte form) carries the follow-distance button;
++      # registered non-required so a relay dropout can never invalidate CAN
++      pt_messages.append(("SDSU", float('nan')))
++
+     cam_messages = [
+       ("RSA1", 0),
+       ("RSA2", 0),
