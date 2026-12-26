@@ -97,10 +97,9 @@ The original findings below contain one wrong premise, corrected after the v3 li
    sunnypilot control. The working path to change the gap is openpilot's own `ACC_CONTROL.DISTANCE`
    presses (the car accepts them — startup sync proved it twice), which is what the
    touchscreen/SDUI personality picker already does.
-5. v3 is mechanically safe (0 `canError`, engagement clean across the live test) but can never
-   fire while engaged. Device rolled back to vanilla `carstate.py` 2026-12-26 (owner-approved,
-   md5-verified against the on-device backup); see
-   `FOLLOW-DISTANCE-FIX.md`.
+5. An intermediate patch (v3 — same wrong premise, sniffing `ACC_CONTROL`) was briefly live and
+   rolled back the same day; it never fired while engaged and has been **removed from this repo at
+   the owner's request**. v4 (Correction 2) is the fix.
 
 ## Findings (2026-12-25 original — see Correction for the corrected picture)
 
@@ -138,9 +137,9 @@ state machines.
 ### v4 (current, live on device since 2026-12-26 — see Correction 2)
 `follow-distance-fix-v4.patch`:
 1. Registers `SDSU` (0x2FF) on the bus-0 parser as **non-required** (`float('nan')`) for this
-   platform — a relay dropout can never invalidate CAN (same pattern as v3's `ACC_CONTROL`
-   registration; the message is 4-byte on this car and parses fine into the 8-byte DBC definition,
-   which already defines `FD_BUTTON` at bit 7).
+   platform — a relay dropout can never invalidate CAN (the same non-required pattern sunnypilot
+   uses for the radar-bus `PCS_STATE`; the message is 4-byte on this car and parses fine into the
+   8-byte DBC definition, which already defines `FD_BUTTON` at bit 7).
 2. Sniffs `FD_BUTTON` inside the TSS2 block (the vanilla `elif` that reads `SDSU.FD_BUTTON` sits
    after `if TSS2:` and is unreachable for TSS2 cars — that placement is the actual root cause),
    platform-scoped, with a 200 ms freshness guard so a relay dropout mid-press cannot latch the
@@ -150,31 +149,9 @@ Verification (v4): offline replay of the real `ee--8` + five engaged f5 segments
 `CarInterface` (real `CarParams` from the logs, SmartDSU on): **28/28 physical presses →
 press+release `gapAdjustCruise` events, 1:1**, including all 23 presses made while openpilot was
 engaged; LKAS button events intact; CAN valid after ~1 s warm-up, zero invalid batches after.
-Live-drive confirmation pending.
-
-### v3 (superseded by v4 — kept for the record)
-`follow-distance-fix-v3.patch`:
-1. Registers `ACC_CONTROL` on the bus-0 parser as **non-required** (`float('nan')`) in
-   `get_can_parsers` — a quiet DSU can never make CAN invalid (same pattern sunnypilot uses for
-   the radar-bus `PCS_STATE`).
-2. Button sniff in an `elif` for this platform only (no behavior change for other cars), with a
-   500 ms hold timer: the last `DISTANCE` value is held across sparse frames (DSU sends ~33 Hz,
-   updates run at 100 Hz — a naive `vl_all` check chops one press into several), and a DSU silent
-   >500 ms reads as released so the state cannot latch.
-
-Verification (v3): replay of the vehicle's **real** CAN frames from segment
-`000000ee--fea9e1b1cd--8` (all three buses, real CarParams with SmartDSU on, real `CarInterface`):
-- `canValid` True after ~1 s normal warm-up; stays True through a DSU-silence phase.
-- Exactly **5 press + 5 release** `gapAdjustCruise` events, 1:1 with the five physical presses.
-- No spurious events while `ACC_CONTROL` is absent.
-
-Live-drive result (2026-12-25): mechanically clean (0 `canError`, engagement normal) but the
-button remained dead — the pulses v3 sniffs only exist under factory ACC. `device-carstate-full-v3.diff`
-shows the full device working tree (this fix + the separate PR563 radar patch). The PR563 revert
-script reverts this fix too (same file).
-
-Known limitation: presses made while ACC is off are not detected (the DSU is silent then, so no
-pulses reach the bus).
+Live-drive confirmation (2026-12-26): working end-to-end on the vehicle — 18 presses → 18
+`personalityChanged` events 1:1, gap follows, cluster bars update, 0 `canError`
+(`evidence/f6-live-confirmation.txt`).
 
 ## Relation to the sunnypilot RAV4 Prime workstream
 
@@ -191,12 +168,9 @@ standard nor the Prime-style car-as-source-of-truth design applies.
 ```
 FOLLOW-DISTANCE-FIX.md        write-up (root cause, patch history, verification, revert notes)
 follow-distance-fix-v1-REVERTED.patch  v1 patch — caused canError, reverted
-follow-distance-fix-v3.patch  superseded by v4 (nan ACC_CONTROL registration + hold-timer sniff);
-                              regenerated from the device base, git-apply + byte-identical verified
 follow-distance-fix-v4.patch  current fix (nan SDSU registration + TSS2-block FD_BUTTON sniff with
                               freshness guard); machine-generated from device base, git-apply + byte-identical verified
 device-carstate-full.diff     device carstate.py working-tree diff at v1 (historical)
-device-carstate-full-v3.diff  device carstate.py working-tree diff at v3 (incl. PR563)
 scan_distance.py              corpus scanner (gap / button / pulses)
 scan_sendcan.py               openpilot TX distance-assert scanner
 sendcan_scan.json             per-segment sendcan results

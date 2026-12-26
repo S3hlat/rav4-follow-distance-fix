@@ -20,9 +20,9 @@ warm-up, zero invalid batches after. Details: `README.md` Correction 2 +
 `evidence/0x2ff-advert-discovery.txt` + `evidence/v4-replay-verification.txt`.
 Patch: `follow-distance-fix-v4.patch` (machine-generated, git-apply + byte-identical verified)._
 
-_(Correction 1's original text, kept for the record: v3 is mechanically safe but can never fire
-while engaged — superseded by Correction 2's v4. Device had been rolled back to vanilla
-2026-12-26 owner-approved before v4 was deployed.)__
+_(Correction 1's original text kept for the record. The intermediate v3 patch it described —
+same wrong premise, sniffing `ACC_CONTROL` — was briefly live, rolled back, and has been
+**removed from this repo at the owner's request**; it never fired while engaged. v4 is the fix.)_
 
 ## Root cause (proven from owner's own corpus, 658 segments)
 - Wheel-button presses ARE visible to the comma: the DSU forwards them as `ACC_CONTROL.DISTANCE`
@@ -53,36 +53,29 @@ openpilot's sendcan loopback echo, not car frames — car sources are 0/2). Reve
 + reboot. v1's offline test missed it: it pre-registered `ACC_CONTROL` and fed synthetic frames —
 the no-silence-case blind spot (same failure family as sunnypilot#2170's no-CAN-edge trap).
 
-### v3 (current, live on device since 2026-12-25 20:45 MST reboot)
-1. `ACC_CONTROL` registered **non-required** (`nan`) in `get_can_parsers` for this platform —
-   a quiet DSU never invalidates CAN (pattern copied from sunnypilot's radar-bus `PCS_STATE`).
-2. Button sniff in an `elif` (platform-scoped), with a 500 ms hold timer so sparse 33 Hz frames
-   don't chop one press into multiple edges, and a silent DSU >500 ms reads as released.
-
-Verification: replay of real `ee--8` frames (all buses, real CarParams, SmartDSU on): canValid
-True after ~1 s; exactly 5 press + 5 release events 1:1 with the physical presses; no events
-while DSU silent. Limitation: presses while ACC is off are invisible (DSU silent).
+(An intermediate v3 — nan `ACC_CONTROL` registration + hold-timer sniff of the same wrong
+premise — was briefly live on 2026-12-25/26, never fired while engaged, and was rolled back and
+removed from the repo at the owner's request.)
 
 ## Verification done
 - v1 offline test (synthetic bus-0 frames, pre-registered `ACC_CONTROL`): 3 press cycles →
   3× events. PASS — but **insufficient**: it masked the required-registration bug because it
   pre-registered the message and never simulated a silent DSU.
-- v3 replay of real `ee--8` frames (all buses, real CarParams, SmartDSU on): canValid True after
-  ~1 s; exactly 5 press + 5 release events 1:1 with the physical presses; no events while DSU
-  silent; canValid stays True through a DSU-silence phase. PASS.
+- **v4** replay of real `ee--8` + five engaged f5 segments (all buses, real CarParams, SmartDSU
+  on): canValid True after ~1 s warm-up; **28/28 presses → press+release events 1:1**; LKAS
+  events intact; zero invalid batches after warm-up. PASS.
 - Reboot clean, no crashlogs, PR563 radar patch intact (`ars510` refs present).
 
-## NOT yet done
-- ~~Live drive verification of v3~~ — done 2026-12-25: mechanically clean but button dead under
-  the v3 design; superseded by v4 (Correction 2).
-- Live-drive verification of **v4** (current, live on device since 2026-12-26 reboot): engage,
-  press the button → personality should follow with the chime. Owner to confirm.
+## Live-drive confirmation (2026-12-26)
+- **v4 works end-to-end on the vehicle** (`evidence/f6-live-confirmation.txt`): 18 presses → 18
+  `personalityChanged` events 1:1 → gap follows → cluster bars update; 0 `canError`. Owner
+  confirmed: "button is functioning as desired. Cluster actually also updated as desired."
 
 ## Interactions
 - `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts the follow-distance fix**
   (same file). Restore order after a PR563 revert: re-run `install_pr563.sh` (or restore
   `/data/carstate.py.bak-folldist`, which already contains PR563's carstate changes), then
-  `git apply follow-distance-fix-v4.patch` + reboot. (v3 patch kept for the record only.)
+  `git apply follow-distance-fix-v4.patch` + reboot.
 - `follow-distance-fix-v4.patch` is machine-generated from the device tree (`diff -u` against the
   pristine `/data/carstate.py.pre-v4` base); verified `git apply --check` clean and the applied
   result is byte-identical to the live device file (md5 9ce76c91479eeec47dbc4c67c8062b49).
