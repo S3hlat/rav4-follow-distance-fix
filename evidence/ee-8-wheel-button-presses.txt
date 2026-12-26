@@ -1,0 +1,22 @@
+=== owner wheel-button presses (5x, gap follows, no buttonEvents): 000000ee--fea9e1b1cd--8 ===
+t=7934609 GAP None->3  eng=None
+t=7934611 ENGAGED=True gap=3
+t=7948878 CAM DISTANCE pulse ON  eng=True gap=3
+t=7948919 GAP 3->1  eng=True
+t=7949208 CAM DISTANCE pulse ON  eng=True gap=1
+t=7949269 GAP 1->2  eng=True
+t=7951369 CAM DISTANCE pulse ON  eng=True gap=2
+t=7951399 GAP 2->3  eng=True
+t=7952000 CAM DISTANCE pulse ON  eng=True gap=3
+t=7952029 GAP 3->1  eng=True
+t=7955449 CAM DISTANCE pulse ON  eng=True gap=1
+t=7955489 GAP 1->2  eng=True
+t=7979501 ENGAGED=False gap=2
+
+=== startup sync example (openpilot sendcan presses move gap 1->2->3): 000000d3--3268c3d57e--11 ===
+t=4997252 GAP None->1  eng=None
+t=4997235 ENGAGED=False gap=1
+t=5050274 ENGAGED=True gap=1
+t=5050362 GAP 1->2  eng=True
+t=5050452 GAP 2->3  eng=True
+

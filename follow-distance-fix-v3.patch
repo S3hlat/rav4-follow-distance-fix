@@ -1,0 +1,40 @@
+diff --git a/opendbc/car/toyota/carstate.py b/opendbc/car/toyota/carstate.py
+--- a/opendbc/car/toyota/carstate.py
++++ b/opendbc/car/toyota/carstate.py
+@@ -47,6 +47,7 @@
+     self.lkas_button = 0
+     self.distance_button = 0
++    self.fd_hold = 0
+ 
+@@ -202,6 +203,18 @@
+       if not (self.CP.flags & (ToyotaFlags.RADAR_ACC | ToyotaFlags.SECOC)):
+         # distance button is wired to the ACC module (camera or radar)
+         self.distance_button = cp_acc.vl["ACC_CONTROL"]["DISTANCE"]
+ 
+         buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
++      elif self.CP.carFingerprint == CAR.TOYOTA_RAV4_TSS2_2023:
++        # RAV4 2023+: the DSU forwards wheel-button pulses in its ACC_CONTROL on the powertrain
++        # bus (cp_acc == cp on radar-ACC cars). Registered non-required (nan) below: the DSU
++        # only transmits while ACC is active, and a silent DSU must read as button released.
++        if cp_acc.vl_all["ACC_CONTROL"]["DISTANCE"]:
++          self.fd_hold = 50
++          self.distance_button = cp_acc.vl["ACC_CONTROL"]["DISTANCE"]
++        else:
++          self.fd_hold = max(self.fd_hold - 1, 0)
++          if self.fd_hold == 0:
++            self.distance_button = 0
++        buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
+ 
+@@ -225,6 +238,10 @@
+     cam_messages = [
+       ("RSA1", 0),
+       ("RSA2", 0),
+     ]
+ 
++    if CP.carFingerprint == CAR.TOYOTA_RAV4_TSS2_2023:
++      # parsed but not required (nan): the DSU only sends ACC_CONTROL while ACC is active,
++      # so a quiet powertrain bus must never make CAN invalid
++      pt_messages.append(("ACC_CONTROL", float('nan')))
++
+     parsers = {
+       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),

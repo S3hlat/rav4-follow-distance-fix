@@ -1,0 +1,75 @@
+diff --git a/opendbc_repo/opendbc/car/toyota/carstate.py b/opendbc_repo/opendbc/car/toyota/carstate.py
+index f38dcbb..81ed62a 100644
+--- a/opendbc_repo/opendbc/car/toyota/carstate.py
++++ b/opendbc_repo/opendbc/car/toyota/carstate.py
+@@ -33,6 +33,7 @@ class CarState(CarStateBase, CarStateExt):
+     self.eps_torque_scale = EPS_SCALE[CP.carFingerprint] / 100.
+     self.cluster_speed_hyst_gap = CV.KPH_TO_MS / 2.
+     self.cluster_min_speed = CV.KPH_TO_MS / 2.
++    self.pcs_fcw_cnt = 0
+ 
+     if CP.flags & ToyotaFlags.SECOC.value:
+       self.shifter_values = can_define.dv["GEAR_PACKET_HYBRID"]["GEAR"]
+@@ -47,6 +48,7 @@ class CarState(CarStateBase, CarStateExt):
+ 
+     self.lkas_button = 0
+     self.distance_button = 0
++    self.fd_hold = 0
+ 
+     self.pcm_follow_distance = 0
+ 
+@@ -156,6 +158,17 @@ class CarState(CarStateBase, CarStateExt):
+         self.acc_type = cp_acc.vl["ACC_CONTROL"]["ACC_TYPE"]
+       ret.stockFcw = bool(cp_acc.vl["PCS_HUD"]["FCW"])
+ 
++    # radar-ACC cars with the radar disabled: read its PCS alarm on bus 1 since 0x411 is silenced
++    if self.CP.flags & ToyotaFlags.RADAR_ACC and self.CP.flags & ToyotaFlags.DISABLE_RADAR.value:
++      cp_radar = can_parsers[Bus.radar]
++      # PCS_STATE comes at 10 Hz and is not required, so a held alarm expires 0.5 s (50 updates) after the message stops
++      if cp_radar.vl_all["PCS_STATE"]["PCS_ALARM"]:
++        pcs = cp_radar.vl["PCS_STATE"]
++        self.pcs_fcw_cnt = 50 if (pcs["PCS_ALARM"] and pcs["POWER_UP"] == 0) else 0
++      else:
++        self.pcs_fcw_cnt = max(self.pcs_fcw_cnt - 1, 0)
++      ret.stockFcw = self.pcs_fcw_cnt > 0
++
+     # some TSS2 cars have low speed lockout permanently set, so ignore on those cars
+     # these cars are identified by an ACC_TYPE value of 2.
+     # TODO: it is possible to avoid the lockout and gain stop and go if you
+@@ -202,6 +215,18 @@ class CarState(CarStateBase, CarStateExt):
+         self.distance_button = cp_acc.vl["ACC_CONTROL"]["DISTANCE"]
+ 
+         buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
++      elif self.CP.carFingerprint == CAR.TOYOTA_RAV4_TSS2_2023:
++        # RAV4 2023+: the DSU forwards wheel-button pulses in its ACC_CONTROL on the powertrain
++        # bus (cp_acc == cp on radar-ACC cars). Registered non-required (nan) below: the DSU
++        # only transmits while ACC is active, and a silent DSU must read as button released.
++        if cp_acc.vl_all["ACC_CONTROL"]["DISTANCE"]:
++          self.fd_hold = 50
++          self.distance_button = cp_acc.vl["ACC_CONTROL"]["DISTANCE"]
++        else:
++          self.fd_hold = max(self.fd_hold - 1, 0)
++          if self.fd_hold == 0:
++            self.distance_button = 0
++        buttonEvents += create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
+     elif self.CP_SP.flags & ToyotaFlagsSP.SMART_DSU and not self.CP_SP.flags & ToyotaFlagsSP.RADAR_CAN_FILTER:
+       self.distance_button = cp.vl["SDSU"]["FD_BUTTON"]
+ 
+@@ -225,7 +250,16 @@ class CarState(CarStateBase, CarStateExt):
+       ("RSA2", 0),
+     ]
+ 
+-    return {
++    if CP.carFingerprint == CAR.TOYOTA_RAV4_TSS2_2023:
++      # parsed but not required (nan): the DSU only sends ACC_CONTROL while ACC is active,
++      # so a quiet powertrain bus must never make CAN invalid
++      pt_messages.append(("ACC_CONTROL", float('nan')))
++
++    parsers = {
+       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),
+       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [] + cam_messages, 2),
+     }
++    if CP.flags & ToyotaFlags.RADAR_ACC and CP.flags & ToyotaFlags.DISABLE_RADAR.value:
++      # not required (nan), so a quiet radar bus never makes CAN invalid
++      parsers[Bus.radar] = CANParser(DBC[CP.carFingerprint][Bus.radar], [("PCS_STATE", float('nan'))], 1)
++    return parsers

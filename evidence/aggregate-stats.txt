@@ -1,0 +1,20 @@
+segments scanned: 658
+segments with gap transitions: 11
+gapAdjustCruise buttonEvents (unpatched build): 0
+personalityChanged events: 0
+camera ACC_CONTROL.DISTANCE asserted frames bus0: 23, bus1: 0
+segments with bus1 ACC_CONTROL frames at all: 0
+openpilot sendcan 0x343 DISTANCE assert frames: 40 in 10 segments
+
+gap-transition segments:
+  000000d3--3268c3d57e--11 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000d8--caad9165aa--3 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000d9--39476c41bc--6 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000da--62635f5fb9--1 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000db--7ad3b74648--2 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000e1--4961bdd6f4--5 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000e2--252236e347--2 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000ec--2ca918d483--2 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000ed--9fd610f60e--1 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4
+  000000ee--fea9e1b1cd--8 transitions: [(3, 1), (1, 2), (2, 3), (3, 1), (1, 2)] cam_pulses_b0: 23 sendcan_presses: 0
+  000000ef--b339d80d3c--3 transitions: [(1, 2), (2, 3)] cam_pulses_b0: 0 sendcan_presses: 4

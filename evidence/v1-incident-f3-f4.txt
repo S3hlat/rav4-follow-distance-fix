@@ -1,0 +1,7 @@
+=== v1 incident evidence: drives taken with v1 patch applied (2026-12-25, post-patch) ===
+=== segments: first two routes after patch; car could not engage ===
+000000f3--690f6cb6e1--0: canError=57 engaged_ever=False 0x343_rx_by_src={2: 178, 0: 178, 192: 3, 130: 1, 128: 1840}
+000000f3--690f6cb6e1--1: canError=60 engaged_ever=False 0x343_rx_by_src={128: 2000}
+000000f3--690f6cb6e1--2: canError=20 engaged_ever=False 0x343_rx_by_src={128: 666, 192: 2}
+000000f4--e3aba8793a--0: canError=56 engaged_ever=False 0x343_rx_by_src={2: 206, 0: 206, 192: 2, 128: 1812}
+000000f4--e3aba8793a--1: canError=12 engaged_ever=False 0x343_rx_by_src={128: 424}

@@ -1,0 +1,70 @@
+# Follow-distance button fix — 2025 RAV4 (TOYOTA_RAV4_TSS2_2023)
+
+_Date: 2026-12-25. Device: comma 4, sunnypilot v2026.003.000 staging, PR563 patch live._
+
+## Root cause (proven from owner's own corpus, 658 segments)
+- Wheel-button presses ARE visible to the comma: the DSU forwards them as `ACC_CONTROL.DISTANCE`
+  pulses (0x343) on **bus 0** (powertrain). Segment `000000ee--fea9e1b1cd--8`: 5 presses while
+  engaged, gap followed each within 29–61 ms; zero `gapAdjustCruise` buttonEvents — sunnypilot
+  ignored them.
+- Bus 1 carries NO `ACC_CONTROL` on this car (0 frames in 658 segments).
+- The car **accepts** distance requests (unlike the SecOC RAV4 Prime): in 10 startup segments
+  openpilot's emulated presses moved the gap 1→2→3 right after engagement.
+- Blocker: `carstate.py` disables the button sniff for all `RADAR_ACC | SECOC` cars:
+  `if not (self.CP.flags & (ToyotaFlags.RADAR_ACC | ToyotaFlags.SECOC)):`
+  On radar-ACC cars `cp_acc` already resolves to the bus-0 parser (line 65), so the pulses are
+  one condition away from being usable.
+
+Backup of the unpatched file: `/data/carstate.py.bak-folldist` on device (also
+`/data/carstate.py.vanilla-now`).
+
+## Patch history
+
+### v1 (2026-12-25, REVERTED same day)
+Widened the `RADAR_ACC | SECOC` exclusion for `TOYOTA_RAV4_TSS2_2023`. **Caused continuous
+`canError` — car could not engage.** With SmartDSU active, `ACC_CONTROL` was never registered on
+the bus-0 parser; the patch's `vl["ACC_CONTROL"]` access lazily registered it as required. The DSU
+only sends `ACC_CONTROL` while ACC is active → timeout every second with ACC off → `canError` →
+cannot engage → DSU stays silent. Proof: new drive segments `000000f3`/`000000f4` (canError ~1/s,
+zero engagement, bus-0 `0x343` frames dropping to 0). Reverted via `/data/carstate.py.bak-folldist`
++ reboot. v1's offline test missed it: it pre-registered `ACC_CONTROL` and fed synthetic frames —
+the no-silence-case blind spot (same failure family as sunnypilot#2170's no-CAN-edge trap).
+
+### v3 (current, staged on device, live on next boot)
+1. `ACC_CONTROL` registered **non-required** (`nan`) in `get_can_parsers` for this platform —
+   a quiet DSU never invalidates CAN (pattern copied from sunnypilot's radar-bus `PCS_STATE`).
+2. Button sniff in an `elif` (platform-scoped), with a 500 ms hold timer so sparse 33 Hz frames
+   don't chop one press into multiple edges, and a silent DSU >500 ms reads as released.
+
+Verification: replay of real `ee--8` frames (all buses, real CarParams, SmartDSU on): canValid
+True after ~1 s; exactly 5 press + 5 release events 1:1 with the physical presses; no events
+while DSU silent. Limitation: presses while ACC is off are invisible (DSU silent).
+
+## Verification done
+- v1 offline test (synthetic bus-0 frames, pre-registered `ACC_CONTROL`): 3 press cycles →
+  3× events. PASS — but **insufficient**: it masked the required-registration bug because it
+  pre-registered the message and never simulated a silent DSU.
+- v3 replay of real `ee--8` frames (all buses, real CarParams, SmartDSU on): canValid True after
+  ~1 s; exactly 5 press + 5 release events 1:1 with the physical presses; no events while DSU
+  silent; canValid stays True through a DSU-silence phase. PASS.
+- Reboot clean, no crashlogs, PR563 radar patch intact (`ars510` refs present).
+
+## NOT yet done
+- Live drive verification of v3: press button while engaged → sunnypilot personality should follow
+  (chime + bars), with no `canError`. Owner to confirm on next drive.
+
+## Interactions
+- `revert_pr563.sh` does `git checkout -- carstate.py` → **also reverts this fix**. To restore
+  after a PR563 revert: `git apply follow-distance-fix-v3.patch` + reboot.
+- Distinct from the sunnypilot RAV4-Prime workstream (forum 8603 / PRs #2133 + opendbc#582):
+  those are SecOC-gated and take the *car* as source of truth because the Prime **ignores**
+  openpilot's requests. The 2023+ RAV4 accepts them, so restoring the standard two-way flow is
+  the correct fix here. Useful data point if Peter ever posts there (sunnypilot is off-limits
+  by owner rule — do not post).
+
+## Analysis artifacts
+- `/srv/rav4-rlogs/scan_distance.py` — per-segment gap/button/pulse scanner (corpus extracted
+  at `/srv/rav4-rlogs/corpus/`, results `dist_scan/*.json`).
+- `/srv/rav4-rlogs/scan_sendcan.py` — openpilot TX DISTANCE asserts (`sendcan_scan.json`).
+- Key stats: 658 segs; gap transitions in 11 (10 = startup sync via openpilot presses,
+  1 = owner button presses); camera DISTANCE pulses: 23, all in ee--8; personalityChanged: 0.
